@@ -32,7 +32,7 @@ const ANSWER: &str = "**Hợp đồng số 12** (trang 1).\n- Thanh toán ở Đ
 fn app(transport: Arc<Fake>) -> PdfCraftApp {
     let bytes = pdfcraft_engine::Session::new().create_from_text("Hop dong", "Hop dong so 12\u{c}Dieu 5 thanh toan").unwrap();
     let mut app = PdfCraftApp::new();
-    app.run_inline = true;
+    app.ai.run_inline = true;
     app.set_option("language", "en").unwrap();
     app.open_bytes("hop-dong.pdf", None, bytes.as_ref().clone()).unwrap();
     app.ai.profiles.push(Profile {
@@ -115,7 +115,7 @@ fn a_refused_key_says_what_to_do_and_keeps_the_question() {
 fn nothing_is_sent_without_a_connection_or_a_document() {
     let t = fake(200, json!({}));
     let mut app = PdfCraftApp::new();
-    app.run_inline = true;
+    app.ai.run_inline = true;
     app.set_option("language", "en").unwrap();
     app.ai.transport = Some(t.clone());
     app.run_command("ai.assistant");

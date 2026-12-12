@@ -18,6 +18,7 @@ use crate::PdfCraftApp;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod http;
+mod ui;
 mod window;
 
 #[cfg(test)]
@@ -101,6 +102,10 @@ pub(crate) struct AiState {
     pub typing: bool,
     /// Sends the requests; tests replace it.
     pub transport: Option<Arc<dyn Transport + Send + Sync>>,
+    /// Repainted when a request finishes; set each frame the windows are drawn.
+    pub ctx: Option<egui::Context>,
+    /// Requests run on the calling thread (tests).
+    pub run_inline: bool,
 }
 
 impl Default for AiState {
@@ -124,6 +129,8 @@ impl Default for AiState {
             draft: None,
             typing: false,
             transport: default_transport(),
+            ctx: None,
+            run_inline: false,
         }
     }
 }
@@ -294,7 +301,7 @@ impl PdfCraftApp {
         self.ai.status = None;
 
         let source = doc.export_source();
-        let pages: Vec<usize> = if self.ai.whole_document { (0..source.pages).collect() } else { vec![self.views[view].current] };
+        let pages: Vec<usize> = if self.ai.whole_document { (0..source.pages).collect() } else { vec![self.views[view].current()] };
         let name = doc.name.clone();
         let skip = self.ai.messages.len().saturating_sub(MAX_TURNS);
         let messages: Vec<ChatMessage> = self.ai.messages.iter().skip(skip).cloned().collect();
@@ -341,7 +348,7 @@ impl PdfCraftApp {
     fn ai_spawn(&mut self, what: String, work: impl FnOnce() -> (Outcome, Option<(u64, String)>) + Send + 'static) {
         let (sender, receiver) = mpsc::channel();
         self.ai.job = Some(Job { receiver, what });
-        let ctx = self.ctx.clone();
+        let ctx = self.ai.ctx.clone();
         let run = move || {
             let _ = sender.send(work());
             if let Some(ctx) = ctx {
@@ -349,7 +356,7 @@ impl PdfCraftApp {
             }
         };
         #[cfg(not(target_arch = "wasm32"))]
-        if !self.run_inline {
+        if !self.ai.run_inline {
             if let Err(e) = std::thread::Builder::new().name("ai-request".into()).spawn(run) {
                 self.ai.job = None;
                 self.ai.status = Some(Err(e.to_string()));
