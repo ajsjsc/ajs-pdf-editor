@@ -1,10 +1,14 @@
 //! The assistant's two windows: the conversation, and the settings where connections are added.
 //! Both are movable windows over the pages, so the document stays in view while it is discussed.
+// AJS fork: egui's ComboBox, as before PdfCraft 0.22; the framework's replacement binds a
+// String value and takes a fixed entry list, which the model and provider pickers don't fit.
+#![allow(clippy::disallowed_types, reason = "the AI windows keep egui's combo box (AJS fork)")]
 
 use pdfcraft_ai::{AGENTS, PROVIDERS, ProviderKind, Role};
 
+use super::ui::{self as theme, self as widgets};
 use super::{GUIDE_KEYS, GUIDE_SETUP, MAX_CONTEXT_CHARS, MIN_CONTEXT_CHARS, Profile};
-use crate::{PdfCraftApp, theme, widgets};
+use crate::PdfCraftApp;
 
 /// A connection being added or changed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,6 +44,7 @@ impl Draft {
 
 /// Draw the assistant's windows that are open (each frame).
 pub(crate) fn show(app: &mut PdfCraftApp, ctx: &egui::Context) {
+    app.ai.ctx = Some(ctx.clone());
     app.poll_ai();
     let mut typing = false;
     if app.ai.open {
@@ -114,7 +119,7 @@ fn choosers(ui: &mut egui::Ui, app: &mut PdfCraftApp) {
         ui.label(tl!("Connection"));
         ui.horizontal(|ui| {
             let current = app.ai.active_profile().map(Profile::label).unwrap_or_default();
-            craft_ui::ComboBox::from_id_salt("ai_connection").selected_text(current).width(220.0).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("ai_connection").selected_text(current).width(220.0).show_ui(ui, |ui| {
                 for p in &app.ai.profiles {
                     let label = format!("{} — {}", p.label(), p.kind.label());
                     if ui.selectable_label(app.ai.active == Some(p.uid), label).clicked() {
@@ -139,7 +144,7 @@ fn choosers(ui: &mut egui::Ui, app: &mut PdfCraftApp) {
                 choices.insert(0, model.clone());
             }
             let mut chosen = None;
-            craft_ui::ComboBox::from_id_salt("ai_model").selected_text(&model).width(220.0).height(320.0).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("ai_model").selected_text(&model).width(220.0).height(320.0).show_ui(ui, |ui| {
                 for m in &choices {
                     if ui.selectable_label(*m == model, m).clicked() {
                         chosen = Some(m.clone());
@@ -161,7 +166,7 @@ fn choosers(ui: &mut egui::Ui, app: &mut PdfCraftApp) {
         ui.label(tl!("Agent"));
         let agent = pdfcraft_ai::agent(app.ai.agent);
         let mut picked = None;
-        craft_ui::ComboBox::from_id_salt("ai_agent").selected_text(tl!(agent.label)).width(220.0).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt("ai_agent").selected_text(tl!(agent.label)).width(220.0).show_ui(ui, |ui| {
             for a in &AGENTS {
                 if ui.selectable_label(a.id == agent.id, tl!(a.label)).on_hover_text(tl!(a.description)).clicked() {
                     picked = Some(a.id);
@@ -374,7 +379,7 @@ fn draft_form(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &theme::Tokens) -> bo
     let kind_before = d.kind;
     egui::Grid::new("ai_draft").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
         ui.label(tl!("Provider"));
-        craft_ui::ComboBox::from_id_salt("ai_provider").selected_text(d.kind.label()).width(300.0).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt("ai_provider").selected_text(d.kind.label()).width(300.0).show_ui(ui, |ui| {
             for k in PROVIDERS {
                 if ui.selectable_label(d.kind == *k, k.label()).clicked() && d.kind != *k {
                     d.kind = *k;
@@ -417,7 +422,7 @@ fn draft_form(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &theme::Tokens) -> bo
             let uid = d.uid.unwrap_or_else(|| app.ai.next_uid());
             let list: Vec<String> =
                 app.ai.models.get(&uid).cloned().unwrap_or_else(|| d.kind.suggested_models().iter().map(|s| (*s).to_owned()).collect());
-            craft_ui::ComboBox::from_id_salt("ai_draft_models").selected_text(tl!("Choose")).width(80.0).height(320.0).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("ai_draft_models").selected_text(tl!("Choose")).width(80.0).height(320.0).show_ui(ui, |ui| {
                 for m in &list {
                     if ui.selectable_label(d.model == *m, m).clicked() {
                         d.model = m.clone();
