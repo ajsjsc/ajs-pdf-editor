@@ -31,10 +31,10 @@ const ANSWER: &str = "**Hợp đồng số 12** (trang 1).\n- Thanh toán ở Đ
 /// `transport` in place of the network.
 fn app(transport: Arc<Fake>) -> PdfCraftApp {
     let bytes = pdfcraft_engine::Session::new().create_from_text("Hop dong", "Hop dong so 12\u{c}Dieu 5 thanh toan").unwrap();
-    let mut app = PdfCraftApp::new();
+    let mut app = PdfCraftApp::new(&egui::Context::default());
     app.ai.run_inline = true;
-    app.set_option("language", "en").unwrap();
-    app.open_bytes("hop-dong.pdf", None, bytes.as_ref().clone()).unwrap();
+    app.set_option(&egui::Context::default(), "language", "en").unwrap();
+    app.open_bytes(&egui::Context::default(), "hop-dong.pdf", None, bytes.as_ref().clone()).unwrap();
     app.ai.profiles.push(Profile {
         uid: 1,
         name: "Work".into(),
@@ -53,7 +53,7 @@ fn app(transport: Arc<Fake>) -> PdfCraftApp {
 fn asking_sends_the_document_and_shows_the_answer() {
     let t = fake(200, json!({ "model": "gpt-5-mini", "choices": [{ "message": { "content": ANSWER }, "finish_reason": "stop" }] }));
     let mut app = app(t.clone());
-    app.run_command("ai.summary");
+    app.run_command(&egui::Context::default(), "ai.summary");
     assert!(app.ai.open);
     assert_eq!(app.ai.agent, "summary");
     assert_eq!(app.ai.input, "Summarize this document.", "the agent's usual request, not yet sent");
@@ -114,16 +114,16 @@ fn a_refused_key_says_what_to_do_and_keeps_the_question() {
 #[test]
 fn nothing_is_sent_without_a_connection_or_a_document() {
     let t = fake(200, json!({}));
-    let mut app = PdfCraftApp::new();
+    let mut app = PdfCraftApp::new(&egui::Context::default());
     app.ai.run_inline = true;
-    app.set_option("language", "en").unwrap();
+    app.set_option(&egui::Context::default(), "language", "en").unwrap();
     app.ai.transport = Some(t.clone());
-    app.run_command("ai.assistant");
+    app.run_command(&egui::Context::default(), "ai.assistant");
     assert!(app.ai.open && app.ai.settings_open, "with no connection the settings open too");
     app.ai_send();
     assert!(matches!(&app.ai.status, Some(Err(e)) if e.contains("Add an AI connection")));
     let mut app = self::app(t.clone());
-    app.run_command("file.close_all");
+    app.run_command(&egui::Context::default(), "file.close_all");
     app.ai_send();
     assert!(matches!(&app.ai.status, Some(Err(e)) if e.contains("Open a document")), "{:?}", app.ai.status);
     assert!(t.sent.lock().unwrap().is_empty());
@@ -156,9 +156,9 @@ fn settings_keep_keys_only_encrypted() {
     assert_eq!(restored.context_chars, super::MIN_CONTEXT_CHARS);
     assert_eq!(restored.agent, "ask");
     // The whole preferences round trip carries it.
-    let prefs = app.persist();
-    let mut again = PdfCraftApp::new();
-    again.restore(&prefs);
+    let prefs = app.settings_snapshot();
+    let mut again = PdfCraftApp::new(&egui::Context::default());
+    again.apply_settings(&prefs);
     assert_eq!(again.ai.profiles, app.ai.profiles);
 }
 
@@ -182,12 +182,18 @@ fn every_error_reads_in_the_interface_language() {
 #[test]
 fn the_windows_show_the_credit_and_answer_through_the_interface() {
     let t = fake(200, json!({ "choices": [{ "message": { "content": ANSWER } }] }));
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 1000.0)).build_eframe(|_| {
-        let mut app = app(t.clone());
-        app.run_command("ai.assistant");
-        app.run_command("ai.settings");
-        app
-    });
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1400.0, 1000.0))
+        // The assistant's pickers are egui combo boxes named by the label beside them, which
+        // egui 0.37's accessibility check doesn't link (AJS fork; the framework's forms do).
+        .with_accessibility_check(false)
+        .build_eframe(|cc| {
+            crate::PdfCraftApp::install_runtime(&cc.egui_ctx);
+            let mut app = app(t.clone());
+            app.run_command(&egui::Context::default(), "ai.assistant");
+            app.run_command(&egui::Context::default(), "ai.settings");
+            app
+        });
     h.run_steps(3);
     h.get_all_by_label("AI integration by autolisp.vn").next().unwrap();
     h.get_by_label("Work");

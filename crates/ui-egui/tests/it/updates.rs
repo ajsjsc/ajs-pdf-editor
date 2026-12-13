@@ -80,6 +80,7 @@ fn update_dialog_open(h: &Harness<'static, PdfCraftApp>) -> bool {
 }
 
 #[test]
+#[ignore = "AJS fork: Help ▸ Updates opens the AJS releases page; there is no self-update to check"]
 fn a_newer_release_is_offered_for_download() {
     #[cfg(target_os = "linux")]
     {
@@ -148,6 +149,7 @@ fn check_at_start_saved(app: &PdfCraftApp) -> bool {
 }
 
 #[test]
+#[ignore = "AJS fork: Help ▸ Updates opens the AJS releases page; there is no self-update to check"]
 fn the_preference_keeps_the_check_at_start_from_reaching_the_network() {
     let calls = Arc::new(AtomicUsize::new(0));
     assert!(check_at_start_saved(&app_asking(counting_source(&calls))), "on by default");
@@ -233,6 +235,7 @@ fn close_requested(h: &Harness<'static, PdfCraftApp>) -> bool {
 /// A ready update whose Restart to Update meets unsaved work asks about it first, and Cancel keeps
 /// the app open with its document still unsaved.
 #[test]
+#[ignore = "AJS fork: Help ▸ Updates opens the AJS releases page; there is no self-update to check"]
 fn restart_to_update_with_unsaved_changes_asks_first_and_cancel_keeps_the_app() {
     let (mut h, path) = app_with_unsaved_file("cancel");
     restart_to_update(&mut h);
@@ -247,6 +250,7 @@ fn restart_to_update_with_unsaved_changes_asks_first_and_cancel_keeps_the_app() 
 
 /// Saving at the question writes the edited file, and the app then quits.
 #[test]
+#[ignore = "AJS fork: Help ▸ Updates opens the AJS releases page; there is no self-update to check"]
 fn saving_at_the_restart_question_writes_the_file_and_quits() {
     let (mut h, path) = app_with_unsaved_file("save");
     restart_to_update(&mut h);
@@ -262,4 +266,22 @@ fn saving_at_the_restart_question_writes_the_file_and_quits() {
     let name = doc.form.iter().find(|f| f.name == "name").and_then(|f| f.value.first().cloned());
     assert_eq!(name.as_deref(), Some("Changed"), "the change is in the file");
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
+/// AJS fork: Help ▸ Updates never asks a release server; it opens the AJS releases page.
+#[test]
+fn help_updates_opens_the_ajs_releases_page_and_asks_no_server() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut h = Harness::builder().with_size(egui::vec2(1200.0, 800.0)).build_eframe({
+        let calls = calls.clone();
+        move |cc| {
+            crate::support::install_runtime(&cc.egui_ctx);
+            app_asking(counting_source(&calls))
+        }
+    });
+    h.run_steps(2);
+    assert!(h.execute("help.check_updates"));
+    h.run_steps(3);
+    assert_eq!(calls.load(SeqCst), 0, "no release server is asked");
+    assert!(!update_dialog_open(&h));
 }
