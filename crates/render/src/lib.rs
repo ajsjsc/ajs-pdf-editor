@@ -16,6 +16,7 @@ mod raster;
 mod reading;
 mod structure;
 mod system_font;
+mod system_latin_font;
 pub mod text;
 pub mod transition;
 

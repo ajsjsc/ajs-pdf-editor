@@ -28,10 +28,15 @@ struct Font<'a> {
 
 /// A page showing [`LOW_E_ACUTE`] at 40 pt in `font`, which has no font program.
 fn pdf(font: &Font<'_>) -> Vec<u8> {
-    let codes: Vec<u16> = if font.mapped { (1..=LOW_E_ACUTE.len() as u16).collect() } else { LOW_E_ACUTE.iter().map(|(gid, _)| *gid).collect() };
+    pdf_with(font, &LOW_E_ACUTE)
+}
+
+/// [`pdf`] showing `glyphs`, each a glyph index in the author's font and the character it draws.
+fn pdf_with(font: &Font<'_>, glyphs: &[(u16, char)]) -> Vec<u8> {
+    let codes: Vec<u16> = if font.mapped { (1..=glyphs.len() as u16).collect() } else { glyphs.iter().map(|(gid, _)| *gid).collect() };
     let hex: String = codes.iter().map(|code| format!("{code:04X}")).collect();
     let content = format!("BT /F1 40 Tf 5 15 Td <{hex}> Tj ET");
-    let bfchar: String = codes.iter().zip(LOW_E_ACUTE).map(|(code, (_, c))| format!("<{code:04X}> <{:04X}>\n", u32::from(c))).collect();
+    let bfchar: String = codes.iter().zip(glyphs.iter().copied()).map(|(code, (_, c))| format!("<{code:04X}> <{:04X}>\n", u32::from(c))).collect();
     let cmap = format!(
         "/CIDInit /ProcSet findresource begin 12 dict begin begincmap
 /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
@@ -43,7 +48,7 @@ endcmap CMapName currentdict /CMap defineresource pop end end",
         codes.len()
     );
     // CID 0 is .notdef; CIDs 1… give the glyphs in order.
-    let cid_to_gid: Vec<u8> = std::iter::once(0).chain(LOW_E_ACUTE.iter().map(|(gid, _)| *gid)).flat_map(u16::to_be_bytes).collect();
+    let cid_to_gid: Vec<u8> = std::iter::once(0).chain(glyphs.iter().map(|(gid, _)| *gid)).flat_map(u16::to_be_bytes).collect();
     let Font { base_font, subtype, .. } = font;
     let to_unicode = if font.to_unicode { " /ToUnicode 8 0 R" } else { "" };
     let map = if font.mapped { "9 0 R" } else { "/Identity" };
@@ -146,5 +151,40 @@ fn codes_of_other_fonts_are_not_read_in_the_macintosh_order() {
     ] {
         let (without, with) = without_and_with_unicode(Font { base_font, subtype, mapped: false, to_unicode: false });
         assert!(without != with, "{base_font} ({subtype}) is not read in the Macintosh order");
+    }
+}
+
+/// AJS: on screen, Vietnamese letters of an Arial or a Tahoma the PDF doesn't embed draw with the
+/// installed face of that name. Their glyph indexes lie past the 258 the Macintosh order names
+/// (`Ơ` is 1130 in Arial), so the standard substitute drew nothing: "MẶT TRƯỚC TỦ ĐIỆN" showed as
+/// "M T TR C T". The codes are read from this machine's face, so the test is skipped where the
+/// face isn't installed.
+#[test]
+fn on_screen_vietnamese_of_an_installed_face_draws_from_its_glyph_indexes() {
+    use crate::{PageRenderer, RenderConfig, RenderRequest, RequestKind};
+    use skrifa::MetadataProvider as _;
+    use std::sync::Arc;
+
+    let fonts = std::env::var_os("WINDIR").map(|w| std::path::PathBuf::from(w).join("Fonts"));
+    for (base_font, file) in [("ArialMT", "arial.ttf"), ("Tahoma", "tahoma.ttf"), ("Arial-BoldMT", "arialbd.ttf")] {
+        let Some(bytes) = fonts.as_ref().and_then(|d| std::fs::read(d.join(file)).ok()) else { continue };
+        let face = skrifa::FontRef::new(&bytes).expect("an installed font parses");
+        let text = "ĐỒNG ƠỆ";
+        let glyphs: Vec<(u16, char)> = text
+            .chars()
+            .map(|c| (u16::try_from(face.charmap().map(c).expect("the face has the letter").to_u32()).expect("a 16-bit glyph"), c))
+            .collect();
+        assert!(glyphs.iter().any(|(gid, _)| *gid > 258), "{base_font}: some letters lie past the Macintosh order");
+        let render = |to_unicode: bool| {
+            let pdf = pdf_with(&Font { base_font, subtype: "CIDFontType2", mapped: false, to_unicode }, &glyphs);
+            let mut r = PageRenderer::new(Arc::new(pdf), RenderConfig::default().on_screen());
+            let out = r.render(RenderRequest { page: 0, kind: RequestKind::Pixels, tile: None, scale: 1.0, tag: 0, preview: false });
+            assert!(out.error.is_none(), "{:?}", out.error);
+            out.rgba.to_vec()
+        };
+        let (without, with) = (render(false), render(true));
+        let ink = |rgba: &[u8]| rgba.as_chunks::<4>().0.iter().filter(|p| p[0] < 128).count();
+        assert!(ink(&with) > 0, "{base_font}: the control draws ink");
+        assert!(without == with, "{base_font}: the glyph indexes draw \"{text}\" as the characters do");
     }
 }
