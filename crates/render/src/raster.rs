@@ -90,7 +90,8 @@ pub struct RenderConfig {
     /// holding only what is laid over another raster, such as a comment while it is dragged.
     pub transparent: bool,
     /// Draw a CID font of an Adobe CJK collection that the PDF does not embed with one face already
-    /// installed on this machine (see `system_font`). Off by default and on only for on-screen
+    /// installed on this machine (see `system_font`), and (AJS) a non-embedded Arial, Times New
+    /// Roman, Tahoma… with the installed face of that name (see `system_latin_font`). Off by default and on only for on-screen
     /// viewer and preview rasters: exports, printing and OCR render without it, so nothing drawn with an
     /// installed font is saved or printed (licences.md; docs/development.md "Fonts and attribution").
     pub system_fonts: bool,
@@ -132,7 +133,11 @@ impl RenderConfig {
             annotation_overrides: self.annotations.clone(),
             appearance_overrides: self.appearances.clone(),
             font_resolver: Arc::new(move |query| {
-                japanese_fallback(query).or_else(|| system_fonts.then(|| system_fallback(query)).flatten()).or_else(|| standard(query))
+                japanese_fallback(query)
+                    .or_else(|| system_fonts.then(|| system_fallback(query)).flatten())
+                    // AJS: an installed Arial, Times New Roman, Tahoma… for a font the PDF doesn't embed.
+                    .or_else(|| system_fonts.then(|| crate::system_latin_font::fallback(query)).flatten())
+                    .or_else(|| standard(query))
             }),
             jbig2_work: self.jbig2_work.unwrap_or(defaults.jbig2_work),
             ..defaults
